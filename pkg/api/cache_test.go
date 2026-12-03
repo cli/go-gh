@@ -425,3 +425,93 @@ type cacheTestReader func([]byte) (int, error)
 func (f cacheTestReader) Read(p []byte) (int, error) {
 	return f(p)
 }
+
+func TestCacheRequestStatuses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		header     string
+		wantCached bool
+	}{
+		{name: "not listed", header: "", wantCached: false},
+		{name: "listed", header: "403", wantCached: true},
+		{name: "listed among others", header: "404, 403", wantCached: true},
+		{name: "invalid entries ignored", header: "nope,403x", wantCached: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Given a server that answers with a 403 response.
+			counter := 0
+			client := cacheTestClient(t, t.TempDir(), time.Hour, cacheTestTransport(func(*http.Request) (*http.Response, error) {
+				counter++
+				return &http.Response{
+					StatusCode: http.StatusForbidden,
+					Body:       io.NopCloser(strings.NewReader(fmt.Sprintf("response %d", counter))),
+				}, nil
+			}))
+
+			// When the same request is sent twice.
+			fetch := func() string {
+				req, err := http.NewRequest("GET", "https://api.github.com/cache-test", nil)
+				require.NoError(t, err)
+				if tt.header != "" {
+					req.Header.Set("X-GH-CACHE-STATUSES", tt.header)
+				}
+				res, err := client.Do(req)
+				require.NoError(t, err)
+				defer res.Body.Close()
+				assert.Equal(t, http.StatusForbidden, res.StatusCode)
+				body, err := io.ReadAll(res.Body)
+				require.NoError(t, err)
+				return string(body)
+			}
+			assert.Equal(t, "response 1", fetch())
+
+			// Then the second request is served from the cache only if the status is listed.
+			if tt.wantCached {
+				assert.Equal(t, "response 1", fetch())
+			} else {
+				assert.Equal(t, "response 2", fetch())
+			}
+		})
+	}
+}
+
+func TestCacheRequestStatusesNotServedWithoutOptIn(t *testing.T) {
+	t.Parallel()
+
+	// Given a 403 response cached by a request that opted into caching it.
+	dir := t.TempDir()
+	counter := 0
+	client := cacheTestClient(t, dir, time.Hour, cacheTestTransport(func(*http.Request) (*http.Response, error) {
+		counter++
+		return &http.Response{
+			StatusCode: http.StatusForbidden,
+			Body:       io.NopCloser(strings.NewReader(fmt.Sprintf("response %d", counter))),
+		}, nil
+	}))
+	fetch := func(statuses string) string {
+		req, err := http.NewRequest("GET", "https://api.github.com/cache-test", nil)
+		require.NoError(t, err)
+		if statuses != "" {
+			req.Header.Set("X-GH-CACHE-STATUSES", statuses)
+		}
+		res, err := client.Do(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		return string(body)
+	}
+	assert.Equal(t, "response 1", fetch("403"))
+
+	// When the same request is sent without opting in.
+	body := fetch("")
+
+	// Then the cached 403 is not served, but it still is to requests that opt in.
+	assert.Equal(t, "response 2", body)
+	assert.Equal(t, "response 1", fetch("403"))
+}
