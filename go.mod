@@ -1,6 +1,6 @@
 module github.com/cli/go-gh/v2
 
-go 1.26.7
+go 1.27
 
 require (
 	charm.land/glamour/v2 v2.0.2-0.20261015065741-010543cac1a0
