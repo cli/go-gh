@@ -70,10 +70,16 @@ func (t *Sanitizer) Transform(dst, src []byte, atEOF bool) (nDst, nSrc int, err 
 		if t.JSON && len(src) >= 6 {
 			if repl, found := mapJSONControlToCaret(src[:6]); found {
 				if t.addEscape {
-					// Add an escape character when necessary to prevent creating
-					// invalid JSON with our replacements.
-					repl = append([]byte{'\\'}, repl...)
+					// The backslash that opens this \u00XX sequence is itself
+					// escaped by a preceding backslash, so the sequence is the
+					// literal text \u00XX rather than a control character. Emit
+					// that backslash and leave the rest of the text untouched.
 					t.addEscape = false
+					err = transfer(src[:1], src[:1])
+					if err != nil {
+						return
+					}
+					continue
 				}
 				err = transfer(repl, src[:6])
 				if err != nil {

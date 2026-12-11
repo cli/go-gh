@@ -25,7 +25,13 @@ func TestSanitizerTransform(t *testing.T) {
 			name:  "JSON sanitization maintains valid JSON",
 			json:  true,
 			input: `\u001B \\u001B \\\u001B \\\\u001B \\u001B\\u001B`,
-			want:  `^[ \\^[ \\^[ \\\\^[ \\^[\\^[`,
+			want:  `^[ \\u001B \\^[ \\\\u001B \\u001B\\u001B`,
+		},
+		{
+			name:  "JSON preserves literal unicode escape text",
+			json:  true,
+			input: `a\\u001Bb`,
+			want:  `a\\u001Bb`,
 		},
 		{
 			name:  "JSON C0 control character",
