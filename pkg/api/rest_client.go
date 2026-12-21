@@ -104,9 +104,10 @@ func (c *RESTClient) DoWithContext(ctx context.Context, method string, path stri
 		return err
 	}
 
+	defer resp.Body.Close()
+
 	success := resp.StatusCode >= 200 && resp.StatusCode < 300
 	if !success {
-		defer resp.Body.Close()
 		return HandleHTTPError(resp)
 	}
 
@@ -117,8 +118,6 @@ func (c *RESTClient) DoWithContext(ctx context.Context, method string, path stri
 	if resp.StatusCode == http.StatusResetContent {
 		return nil
 	}
-
-	defer resp.Body.Close()
 
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
