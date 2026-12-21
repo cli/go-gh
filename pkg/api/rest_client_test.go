@@ -570,3 +570,28 @@ func TestRestURL(t *testing.T) {
 		})
 	}
 }
+
+type restResponseBody struct {
+	io.Reader
+	closes int
+}
+
+func (b *restResponseBody) Close() error {
+	b.closes++
+	return nil
+}
+
+func TestRESTClientDoClosesEmptyResponse(t *testing.T) {
+	for _, status := range []int{http.StatusNoContent, http.StatusResetContent} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			body := &restResponseBody{Reader: http.NoBody}
+			transport := tripper{roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{Request: req, StatusCode: status, Body: body}, nil
+			}}
+			client := &RESTClient{client: &http.Client{Transport: transport}, baseURL: "https://api.github.com/"}
+			err := client.Do(http.MethodPatch, "some/path", nil, nil)
+			assert.NoError(t, err)
+			assert.Equal(t, 1, body.closes)
+		})
+	}
+}
